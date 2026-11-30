@@ -892,7 +892,7 @@ let therapistEyes = null, therapistHands = null; // his scan has the lids modell
 const viewer = { getWorldPosition: v => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(v) };
 slot(therapist, 'therapist', { height: 1.78, lockRoot: true, onLoad: (m, gltf) => {
   therapist.position.z = -2.6; therapistHands = relaxedHands(m, { curl: 0 });
-  therapistEyes = livingEyes(m, { camera: viewer, radius: [0.0118, 0.0052], drop: 0.0006, maxLook: 0.42 });
+  therapistEyes = livingEyes(m, { camera: viewer, radius: [0.0142, 0.0075], drop: 0.0, maxLook: 0.65, talking: () => speakingChar === 'therapist', level: () => voiceLevel(clock.elapsedTime) });
   therapist.userData.living = makeLiving(m, { viewer, clips: gltf.animations, talking: () => speakingChar === 'therapist', level: () => voiceLevel(clock.elapsedTime), mood: () => 0.4 });
 } });
 
@@ -2629,7 +2629,30 @@ renderer.setAnimationLoop(() => {
     }
   });
 
-  critters.update(dt); updateZoom(dt); updateYou(dt, t); updateTherapyDog(t); if (office.visible) { therapistHands?.update(); therapistEyes?.update(dt); therapist.userData.living?.update(dt, t); } updateCalm(dt, t);
+  critters.update(dt); updateZoom(dt); updateYou(dt, t); updateTherapyDog(t);
+  if (office.visible) {
+    therapistHands?.update();
+    therapistEyes?.update(dt, t);
+    therapist.userData.living?.update(dt, t);
+  }
+  if (park.visible) {
+    if (sami.visible) sami.userData.living?.update(dt, t);
+    if (leo.visible) {
+      if (leo.userData.model) {
+        const spine = findNode(leo.userData.model, /^CC_Base_Spine01$/);
+        const spine2 = findNode(leo.userData.model, /^CC_Base_Spine02$/);
+        const lArm = findNode(leo.userData.model, /^CC_Base_L_Upperarm$/);
+        const rArm = findNode(leo.userData.model, /^CC_Base_R_Upperarm$/);
+        if (spine) spine.rotation.x = Math.sin(t * 1.8) * 0.02;
+        if (spine2) spine2.rotation.x = Math.sin(t * 1.8 + 0.3) * 0.025;
+        if (lArm) lArm.rotation.z = -0.15 + Math.sin(t * 1.8) * 0.015;
+        if (rArm) rArm.rotation.z = 0.15 - Math.sin(t * 1.8) * 0.015;
+        leo.position.y = Math.sin(t * 1.8) * 0.003;
+      }
+      leo.userData.living?.update(dt, t);
+    }
+  }
+  updateCalm(dt, t);
   layoutHUD(dt);
   updateHover();
   updateDialogue(); updateBattery(dt); updateButtons(dt);

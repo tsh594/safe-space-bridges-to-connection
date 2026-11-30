@@ -53,7 +53,18 @@ html, body {
 }
 
 #enter-desktop {
-  background: #7b819c !important;
+  background: #4957c5 !important;
+  font-size: 1.05rem;
+  box-shadow: 0 4px 16px rgba(73, 87, 197, 0.35);
+}
+
+#enable-mic {
+  background: #2b7a66 !important;
+}
+
+#enter-vr, #enter-mr {
+  background: #7a829e !important;
+  opacity: 0.9;
 }
 
 #toast {

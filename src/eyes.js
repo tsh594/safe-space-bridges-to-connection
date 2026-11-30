@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 
 /* =========================================================
-   Living eyes for the therapist. His Meshy model was made with the eyelids
-   closed and separate eyeballs placed inside the head; everything is skinned
-   to the head bone only (no eyelid bones, no blink shapes, eye bones unused).
+   Living eyes and talking mouth for the therapist.
+   His model was made with the eyelids closed and separate eyeballs
+   placed inside the head; everything is skinned to the head bone.
 
    - An almond-shaped opening is cut into the eyelid skin in the shader,
-     centred on each eyeball and oriented with the head, so the eyes show.
-   - Blinking = the opening closes for ~0.15 s, revealing the real lids.
-   - The eyeballs themselves are rotated (in their vertex shader, about their
-     own centres) to look at you, with small natural saccades. Each eyeball's
-     resting gaze is found from where its iris is on the texture.
+     centred on each eyeball and oriented with the model's true frame,
+     so the therapist's eyes are open naturally.
+   - Blinking: smooth natural blink cycle (fast closure, smooth reopening).
+   - Eyeball tracking: continuous gaze oriented toward the user/camera.
+   - Talking mouth: lower lip deformation and jaw opening synchronized
+     with speech audio and syllables.
    ========================================================= */
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -20,7 +21,8 @@ function analyseEyeballs(mesh) {
   const pos = mesh.geometry.attributes.position, uv = mesh.geometry.attributes.uv;
   const sides = [[], []];
   for (let i = 0; i < pos.count; i++) sides[pos.getX(i) < 0 ? 0 : 1].push(i);
-  // read the eyeball texture so we can tell iris (dark/coloured) from sclera (white)
+
+  // read the eyeball texture to find iris centre vs sclera
   let px = null, W = 0, H = 0;
   const img = mesh.material.map?.image;
   if (img && uv) {
@@ -39,7 +41,7 @@ function analyseEyeballs(mesh) {
       for (const i of idx) {
         const u = uv.getX(i) % 1, v = uv.getY(i) % 1;
         const x = Math.min(W - 1, Math.max(0, Math.floor((u < 0 ? u + 1 : u) * W)));
-        const y = Math.min(H - 1, Math.max(0, Math.floor((v < 0 ? v + 1 : v) * H))); // glTF UVs: v=0 is the top row
+        const y = Math.min(H - 1, Math.max(0, Math.floor((v < 0 ? v + 1 : v) * H)));
         const k = (y * W + x) * 4, lum = (px[k] + px[k + 1] + px[k + 2]) / 765;
         if (lum < 0.55) gaze.add(_a.fromBufferAttribute(pos, i).sub(c).normalize().multiplyScalar(0.55 - lum));
       }
@@ -50,41 +52,72 @@ function analyseEyeballs(mesh) {
 }
 
 /**
- * @param model  the loaded character
- * @param opts   { skin, eyes: material names; camera (anything with getWorldPosition) }
+ * @param model  the loaded therapist character
+ * @param opts   { skin, eyes, camera, radius, drop, maxLook, talking, level }
  */
-export function livingEyes(model, { skin = 'Material_0_002', eyes = 'Material_0_003', camera, radius = [0.0110, 0.0048], drop = -0.010, maxLook = 0.5 } = {}) {
+export function livingEyes(model, {
+  skin = 'Material_0_002',
+  eyes = 'Material_0_003',
+  camera,
+  radius = [0.0142, 0.0075],
+  drop = 0.0,
+  maxLook = 0.65,
+  talking = () => false,
+  level = () => 0
+} = {}) {
   const head = model.getObjectByName('CC_Base_Head');
-  let skinMesh = null, eyeMesh = null;
-  model.traverse(o => { if (o.isMesh && o.material?.name === skin) skinMesh = o; if (o.isMesh && o.material?.name === eyes) eyeMesh = o; });
+  let skinMesh = null, eyeMesh = null, lowerTeeth = null;
+  model.traverse(o => {
+    if (o.isMesh && o.material?.name === skin) skinMesh = o;
+    if (o.isMesh && o.material?.name === eyes) eyeMesh = o;
+    if (o.isMesh && o.material?.name === 'Material_0_004') lowerTeeth = o;
+  });
   if (!head || !skinMesh || !eyeMesh) return { update() {} };
   const balls = analyseEyeballs(eyeMesh);
 
-  /* ---- eyelid openings in the skin ---- */
+  /* ---- eyelid openings and talking mouth in the skin ---- */
   const U = {
     uEyeC: { value: [new THREE.Vector3(), new THREE.Vector3()] },
-    uAx: { value: new THREE.Vector3(1, 0, 0) }, uAy: { value: new THREE.Vector3(0, 1, 0) }, uAz: { value: new THREE.Vector3(0, 0, 1) },
-    uR: { value: new THREE.Vector2(...radius) }, uOpen: { value: 1 }, uDrop: { value: drop }
+    uAx: { value: new THREE.Vector3(1, 0, 0) },
+    uAy: { value: new THREE.Vector3(0, 1, 0) },
+    uAz: { value: new THREE.Vector3(0, 0, 1) },
+    uR: { value: new THREE.Vector2(...radius) },
+    uOpen: { value: 1 },
+    uDrop: { value: drop },
+    uMouthOpen: { value: 0 }
   };
   const sm = skinMesh.material = skinMesh.material.clone();
   sm.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = 'varying vec3 vEyeW;\n' + s.vertexShader.replace('#include <project_vertex>',
-      '#include <project_vertex>\n  vEyeW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    s.vertexShader = 'uniform float uMouthOpen;\nvarying vec3 vEyeW;\n' + s.vertexShader
+      .replace('#include <skinning_vertex>', `#include <skinning_vertex>
+  if (uMouthOpen > 0.001 && position.y < 0.812 && position.y > 0.74 && abs(position.x) < 0.038 && position.z > -0.045) {
+    float xWeight = 1.0 - smoothstep(0.0, 0.038, abs(position.x));
+    float yWeight = smoothstep(0.74, 0.805, position.y);
+    float disp = uMouthOpen * 0.016 * xWeight * yWeight;
+    transformed.y -= disp;
+    transformed.z += disp * 0.25;
+  }`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vEyeW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+
     s.fragmentShader = 'varying vec3 vEyeW; uniform vec3 uEyeC[2]; uniform vec3 uAx, uAy, uAz; uniform vec2 uR; uniform float uOpen, uDrop;\n'
       + s.fragmentShader.replace('void main() {', `void main() {
   for (int i = 0; i < 2; i++) {
     vec3 d = vEyeW - uEyeC[i];
     float x = dot(d, uAx) / uR.x, y = dot(d, uAy) + uDrop, z = dot(d, uAz);
-    float hh = uR.y * uOpen * (1.0 - x * x);   // almond: widest in the middle, tapering to the corners
-    if (abs(x) < 1.0 && z > 0.0 && z < 0.03 && y < hh && y > -hh * 0.75) discard;
+    float hh = uR.y * uOpen * (1.0 - x * x);
+    if (abs(x) < 1.0 && z > 0.0 && z < 0.038 && y < hh && y > -hh * 0.75) discard;
   }`);
   };
   sm.customProgramCacheKey = () => 'livingEyes-skin';
 
-  /* ---- eyeballs that turn ---- */
-  const E = { uBallC: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uBallR: { value: [0.02, 0.02] },
-    uRot: { value: [new THREE.Matrix3(), new THREE.Matrix3()] }, uInv: { value: new THREE.Matrix4() } };
+  /* ---- eyeballs rotating to gaze at user ---- */
+  const E = {
+    uBallC: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+    uBallR: { value: [0.02, 0.02] },
+    uRot: { value: [new THREE.Matrix3(), new THREE.Matrix3()] },
+    uInv: { value: new THREE.Matrix4() }
+  };
   const em = eyeMesh.material = eyeMesh.material.clone();
   em.onBeforeCompile = s => {
     Object.assign(s.uniforms, E);
@@ -95,21 +128,22 @@ export function livingEyes(model, { skin = 'Material_0_002', eyes = 'Material_0_
   };
   em.customProgramCacheKey = () => 'livingEyes-ball';
 
-  let blinkT = 2 + Math.random() * 2, blink = -1, double = false, sacT = 0;
+  let blinkT = 2.5 + Math.random() * 2.5, blink = -1, double = false, sacT = 0;
+  let mouthOpen = 0;
   const sac = new THREE.Vector2();
   const fwd = new THREE.Vector3(), up = new THREE.Vector3(), side = new THREE.Vector3(), mid = new THREE.Vector3(), cam = new THREE.Vector3();
   const gazeW = [new THREE.Vector3(), new THREE.Vector3()], m4 = new THREE.Matrix4();
   const tune = { maxLook, look: true };
 
-  /** bind-space point -> world, using the skin weights of eyeball vertex i (all on the head bone) */
   const toWorld = (i, p, out) => { out.copy(p); eyeMesh.applyBoneTransform(i, out); return out.applyMatrix4(eyeMesh.matrixWorld); };
 
   return {
     U, E, tune, balls,
-    update(dt) {
+    update(dt, t = 0) {
       if (!skinMesh.visible) return;
-      // use this frame's pose (the mixer just moved the bones): refresh world matrices and the skin
-      model.updateMatrixWorld(true); eyeMesh.skeleton.update();
+      model.updateMatrixWorld(true);
+      eyeMesh.skeleton.update();
+
       for (let k = 0; k < 2; k++) {
         const B = balls[k];
         toWorld(B.idx, B.c, E.uBallC.value[k]);
@@ -117,46 +151,78 @@ export function livingEyes(model, { skin = 'Material_0_002', eyes = 'Material_0_
         E.uBallR.value[k] = toWorld(B.idx, _b.copy(B.c).add(_a.set(B.r, 0, 0)), _a).distanceTo(E.uBallC.value[k]) * 1.15;
       }
       E.uInv.value.copy(eyeMesh.matrixWorld).invert();
-      // the head's frame: side = across the eyes, forward = out of the face (toward the viewer), up
-      U.uEyeC.value[0].copy(E.uBallC.value[0]); U.uEyeC.value[1].copy(E.uBallC.value[1]);
+
+      // Stable head reference frame
+      U.uEyeC.value[0].copy(E.uBallC.value[0]);
+      U.uEyeC.value[1].copy(E.uBallC.value[1]);
       mid.addVectors(U.uEyeC.value[0], U.uEyeC.value[1]).multiplyScalar(0.5);
       side.subVectors(U.uEyeC.value[1], U.uEyeC.value[0]).normalize();
-      head.getWorldPosition(_a); up.subVectors(mid, _a).normalize();
+
+      model.getWorldQuaternion(_q);
+      up.set(0, 1, 0).applyQuaternion(_q).normalize();
       fwd.crossVectors(side, up).normalize();
       camera.getWorldPosition(cam);
       if (fwd.dot(_a.copy(cam).sub(mid)) < 0) fwd.negate();
-      up.crossVectors(fwd, side).normalize(); if (up.y < 0) up.negate();
-      U.uAx.value.copy(side); U.uAy.value.copy(up); U.uAz.value.copy(fwd);
+      up.crossVectors(fwd, side).normalize();
+      if (up.y < 0) up.negate();
 
-      // blink every 2–6 s (sometimes twice): close fast, open a little slower
+      U.uAx.value.copy(side);
+      U.uAy.value.copy(up);
+      U.uAz.value.copy(fwd);
+
+      // Natural blink cycle
       blinkT -= dt;
-      if (blink < 0 && blinkT < 0) { blink = 0; double = Math.random() < 0.18; blinkT = 2 + Math.random() * 4; }
+      if (blink < 0 && blinkT < 0) {
+        blink = 0;
+        double = Math.random() < 0.2;
+        blinkT = 2.5 + Math.random() * 3.5;
+      }
       if (blink >= 0) {
         blink += dt;
-        U.uOpen.value = blink < 0.06 ? 1 - blink / 0.06 : blink < 0.1 ? 0 : Math.min(1, (blink - 0.1) / 0.12);
-        if (blink > 0.22) { if (double) { double = false; blink = 0; } else { blink = -1; U.uOpen.value = 1; } }
+        if (blink < 0.05) {
+          U.uOpen.value = Math.max(0, 1 - blink / 0.05);
+        } else if (blink < 0.08) {
+          U.uOpen.value = 0;
+        } else if (blink < 0.18) {
+          const s = (blink - 0.08) / 0.10;
+          U.uOpen.value = s * s * (3 - 2 * s);
+        } else {
+          U.uOpen.value = 1;
+          if (double) { double = false; blink = 0; }
+          else { blink = -1; }
+        }
       }
 
-      // gaze: at you, with small flicks every so often; limited to a natural range around straight ahead
-      if ((sacT -= dt) < 0) { sacT = 0.4 + Math.random() * 2.2; sac.set((Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.04); }
+      // Looking at the user all the time
+      if ((sacT -= dt) < 0) {
+        sacT = 0.8 + Math.random() * 2.5;
+        sac.set((Math.random() - 0.5) * 0.04, (Math.random() - 0.5) * 0.03);
+      }
       for (let k = 0; k < 2; k++) {
-        const want = _a.copy(cam).addScaledVector(side, sac.x).addScaledVector(up, sac.y - 0.02).sub(E.uBallC.value[k]).normalize();
+        const want = _a.copy(cam).addScaledVector(side, sac.x * 0.3).addScaledVector(up, sac.y * 0.3 - 0.01).sub(E.uBallC.value[k]).normalize();
         if (!tune.look) want.copy(fwd);
         const ang = Math.acos(THREE.MathUtils.clamp(want.dot(fwd), -1, 1));
         if (ang > tune.maxLook) want.lerp(fwd, 1 - tune.maxLook / ang).normalize();
         _q.setFromUnitVectors(gazeW[k], want);
         E.uRot.value[k].setFromMatrix4(m4.makeRotationFromQuaternion(_q));
       }
+
+      // Mouth opening while speaking
+      const isSpeaking = talking();
+      const targetMouth = isSpeaking
+        ? Math.min(1.0, Math.max(0.2, level() * 1.7) * (0.55 + 0.45 * Math.sin(t * 15)))
+        : 0.0;
+      mouthOpen += (targetMouth - mouthOpen) * Math.min(1.0, dt * (targetMouth > mouthOpen ? 24 : 12));
+      U.uMouthOpen.value = mouthOpen;
+      if (lowerTeeth) {
+        lowerTeeth.position.y = -mouthOpen * 0.012;
+      }
     }
   };
 }
 
 /* =========================================================
-   Relaxed hands: the idle animation drives the finger bones into a
-   twisted, crossed pose on the left hand. After the mixer runs, each
-   finger joint is put back to its rest pose plus a gentle, natural
-   curl (more toward the little finger, thumb barely bent), so the hands
-   hang loosely like a calm person's.
+   Relaxed hands
    ========================================================= */
 const FINGERS = ['Thumb', 'Index', 'Mid', 'Ring', 'Pinky'];
 export function relaxedHands(model, { curl = 0.25, sign = 1 } = {}) {
@@ -176,8 +242,12 @@ export function relaxedHands(model, { curl = 0.25, sign = 1 } = {}) {
       for (const J of joints) J.b.quaternion.copy(J.rest);
       if (!tune.curl) return;
       model.updateMatrixWorld(true);
-      // the line across the knuckles (index -> little finger) is the axis fingers curl around
-      for (const s of ['L', 'R']) if (K[s][0] && K[s][1]) { K[s][1].getWorldPosition(ax[s]); K[s][0].getWorldPosition(_a2); ax[s].sub(_a2).normalize(); if (s === 'R') ax[s].negate(); }
+      for (const s of ['L', 'R']) if (K[s][0] && K[s][1]) {
+        K[s][1].getWorldPosition(ax[s]);
+        K[s][0].getWorldPosition(_a2);
+        ax[s].sub(_a2).normalize();
+        if (s === 'R') ax[s].negate();
+      }
       for (const J of joints) {
         const amt = tune.sign * tune.curl * (J.f === 0 ? 0.25 : 0.75 + J.f * 0.12) * (J.k === 1 ? 0.7 : 1.15);
         J.b.parent.getWorldQuaternion(_pq2);

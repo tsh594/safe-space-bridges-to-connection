@@ -99,7 +99,9 @@ export function slot(holder, name, opts = {}) {
     const o = { ...opts, ...(overrides[name] || {}) };
     if (typeof o.height === 'function') o.height = o.height(gltf, hasSkin(gltf.scene));
     const model = gltf.animations?.length || hasSkin(gltf.scene) ? cloneSkinned(gltf.scene) : gltf.scene.clone(true);
+    if (o.rotationX) model.rotation.x = o.rotationX;
     if (o.rotationY) model.rotation.y = o.rotationY;
+    if (o.rotationZ) model.rotation.z = o.rotationZ;
     fit(model, o);
     if (o.scale) model.scale.multiplyScalar(o.scale);
     if (o.scaleY) { model.scale.y *= o.scaleY; model.position.y *= o.scaleY; } // stretch height only (keeps it on the floor)
