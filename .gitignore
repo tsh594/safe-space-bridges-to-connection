@@ -1,0 +1,8 @@
+node_modules/
+dist/
+public/decoders/
+.vercel
+.env*.local
+.env
+.tts-cache/
+ASSET_PROMPTS.md

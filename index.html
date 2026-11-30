@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#dce7f3" />
+    <title>Safe Space</title>
+  </head>
+  <body>
+    <div id="start-screen">
+      <h1>Safe Space</h1>
+      <p>A seated, hands-first place to practice being human.<br />Read people, hold your ground, and grow a garden of insights — in about 8 minutes.</p>
+      <p id="returning"></p>
+      <div>
+        <button id="enter-vr">Enter VR (hands)</button>
+        <button id="enter-mr">Enter MR (passthrough)</button>
+        <button id="enable-mic">🎙 Enable Tone Coach (mic)</button>
+        <button id="enter-desktop">Preview on desktop</button>
+      </div>
+      <p class="fine">Pinch to select, touch buttons with your fingertip, or just look at a button for 2 seconds. No controllers needed.<br />Private by design: progress stays on this device. AI runs through Firebase AI Logic: on your device with Gemini Nano when Chrome supports it, otherwise in the cloud. The optional Tone Coach sends a short voice clip to Gemini for analysis (not stored by us). Not a substitute for professional care.</p>
+    </div>
+    <canvas id="scene"></canvas>
+    <div id="toast" role="status"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

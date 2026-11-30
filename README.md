@@ -1,5 +1,8 @@
-
 # Safe Space: Bridges to Connection
+
+A calm 3D space in the browser where people who find conversations hard can rehearse them safely: talking to a
+therapist, reaching out to a lonely student (Sami), or standing up to a dismissive peer (Leo), with a Tone Coach that
+gives gentle feedback. Nothing is at stake, so you can try again until it feels natural.
 
 ## Inspiration
 
@@ -7,42 +10,43 @@ Modern life is increasingly connected digitally, yet millions of people experien
 
 I wanted to build a low-pressure, empathetic bridge: a secure, judgment-free space where users can practice being human, build confidence, and master interpersonal skills at their own pace.
 
-## What It Does
+## How it uses Firebase AI Logic (hybrid inference)
 
-**Safe Space: Bridges to Connection** is an interactive Chrome web application designed to help users gently overcome social anxiety through immersive, guided practice.
+All character dialogue and coaching runs through **Firebase AI Logic** in [`src/ai.js`](src/ai.js):
 
-- **The Seated Sanctuary:** Users enter a cozy, calming virtual therapist's office or park setting where they can interact naturally through text or voice.
-- **Hume AI Empathic Integration:** The application can both hear and see the user in real time, analyzing vocal prosody and facial micro-expressions to gauge stress, hesitation, or relief.
-- **Interactive Roleplay & Deduction Panels:** Guided by an AI therapist, users practice realistic social scenarios, such as talking through social anxiety with characters like Maya or Leo. They can use the Deduction Panel to develop emotional intelligence and watch a persistent Session Garden bloom with every unlocked insight.
+- `getAI(app, { backend: new GoogleAIBackend() })` with **App Check** (reCAPTCHA v3; debug token in development).
+- Conversation turns and coaching use `InferenceMode.PREFER_ON_DEVICE`, so **Gemini Nano runs locally in Chrome**:
+  what you rehearse stays on your device, and replies work offline once the model is downloaded.
+- When Nano isn't available, the same call falls back to the cloud Gemini model; the Tone Coach uses
+  `PREFER_IN_CLOUD`. Cloud use is unlocked by an access code in the link (`?code=...`, given to judges); everyone
+  else runs `ONLY_ON_DEVICE`, so public traffic never spends the project's cloud quota.
+- Character replies come back as structured JSON (a response schema on both cloud and on-device), which drives each
+  character's mood, comfort level and reply options in the scene.
 
-## How I Built It with Firebase AI Logic
+Without a Firebase config the app still runs with scripted characters, so the experience never breaks.
 
-### On-Device Privacy (Gemini Nano 4)
+## Setup
 
-Sensitive reflections, real-time emotion telemetry, and personally identifiable information (PII) filtering run locally on-device inside Chrome through Firebase AI Logic. This creates a secure **Privacy Vault** designed to ensure that personal emotional data and session transcripts never leave the user's browser.
+1. Put your Firebase web config and reCAPTCHA v3 site key in `src/firebase-config.js` (public values, not secrets).
+2. For local development, create `.env.development.local` with `VITE_APPCHECK_DEBUG_TOKEN=<your App Check debug token>`
+   (git-ignored; never commit it).
+3. For on-device inference, use Chrome with the built-in Prompt API / Gemini Nano enabled.
 
-### Cloud Fallback & Adaptation (Firebase AI Logic)
+Licensed under the MIT License (see `LICENSE`).
 
-When users complete sessions or require broader multi-character interactions, Firebase AI Logic leverages cloud intelligence to generate adaptive characters, branching dialogue trees, and personalized real-world missions.
+## Run locally
 
-### Supporting Firebase Products
+```
+npm install
+npm run dev
+```
 
-I integrated several Firebase products to provide a secure and persistent experience:
+Then open the printed local address in Chrome.
 
-- **Firebase Authentication:** Provides secure user authentication and session management.
-- **Cloud Firestore:** Persists unlocked insights and Session Garden progress.
-- **Firebase App Check:** Strengthens platform security and helps protect backend resources, using debug tokens during development.
+## Build
 
-## Challenges I Faced
+```
+npm run build
+```
 
-Balancing real-time multimodal telemetry from Hume AI video and audio streams with local on-device LLM inference required careful thread management and asynchronous state handling.
-
-I had to ensure that multiple AI processes could operate smoothly without introducing UI lag or disrupting the user's experience. Maintaining a serene, immersive environment while handling complex real-time processing was one of my biggest technical challenges.
-
-## What I Learned
-
-I learned how to design a hybrid AI application that combines local privacy with dynamic cloud reasoning.
-
-This project demonstrated how on-device intelligence and cloud-based AI can work together to create more personalized, adaptive, and privacy-conscious experiences.
-
-Most importantly, I learned that mental health and social skills tools can be both deeply empathetic and technically advanced, giving people a safe environment to practice, grow, and build meaningful connections at their own pace.
+The `dist/` folder is a static site (Vercel settings are in `vercel.json`).
