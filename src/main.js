@@ -781,6 +781,58 @@ function characterSlot(ch, name, height, { seatedHeight, clip, lockRoot } = {}) 
 characterSlot(sami, 'sami', 1.78, { seatedHeight: 1.3, clip: 'Chair_Sit_Idle' });
 characterSlot(leo, 'leo', 1.8, { clip: 'idle', lockRoot: true }); // models/leo.glb when it exists
 
+/* Leo's Character Creator model comes in a standing pose with no sitting clip, so we pose his skeleton:
+   each limb bone is turned (in world space) to point where a seated person's limb points, then his hips
+   are lowered onto the bench seat. Works whatever the bones' local axes are. */
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _pa = new THREE.Vector3(), _pb = new THREE.Vector3();
+function aimBone(bone, child, dir) {
+  bone.updateWorldMatrix(true, true);
+  const cur = child.getWorldPosition(_pb).sub(bone.getWorldPosition(_pa)).normalize();
+  _qa.setFromUnitVectors(cur, dir.clone().normalize());          // world-space turn
+  bone.getWorldQuaternion(_qb).premultiply(_qa);                   // new world rotation
+  const parentQ = bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+  bone.quaternion.copy(parentQ.multiply(_qb));
+  bone.updateWorldMatrix(false, true);
+}
+function sitLeo() {
+  const model = leo.userData.model;
+  if (!model) return;
+  leo.userData.mixer?.stopAllAction();
+  leo.rotation.y = BENCH.rot; leo.position.set(...(([x, z]) => [x, 0, z])(onBench(0, 0)));
+  leo.updateMatrixWorld(true);
+  const B = n => findNode(model, new RegExp('^CC_Base_' + n + '$'));
+  const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(leo.getWorldQuaternion(new THREE.Quaternion()));
+  const down = new THREE.Vector3(0, -1, 0);
+  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+  for (const s of ['L', 'R']) {
+    const thigh = B(s + '_Thigh'), calf = B(s + '_Calf'), foot = B(s + '_Foot');
+    const arm = B(s + '_Upperarm'), fore = B(s + '_Forearm'), hand = B(s + '_Hand');
+    if (thigh && calf) aimBone(thigh, calf, fwd.clone().multiplyScalar(1).add(down.clone().multiplyScalar(0.12)));
+    if (calf && foot) aimBone(calf, foot, down.clone().add(fwd.clone().multiplyScalar(0.12)));
+    if (arm && fore) {
+      const side = Math.sign(arm.getWorldPosition(_pa).sub(leo.getWorldPosition(_pb)).dot(right)) || 1;
+      aimBone(arm, fore, down.clone().add(fwd.clone().multiplyScalar(0.35)).add(right.clone().multiplyScalar(0.12 * side)));
+    }
+    if (fore && hand) aimBone(fore, hand, fwd.clone().add(down.clone().multiplyScalar(0.35)));
+  }
+  // lower the hips onto the seat (ray-cast the bench, like Sami)
+  const bench = park.getObjectByName('bench'), hip = B('Hip') || B('Pelvis');
+  leo.updateMatrixWorld(true);
+  if (hip) {
+    const hp = hip.getWorldPosition(new THREE.Vector3());
+    const [sx, sz] = onBench(0, -0.08);
+    leo.position.x += sx - hp.x; leo.position.z += sz - hp.z;
+    let seatY = 0.47;
+    if (bench) {
+      _ray.set(new THREE.Vector3(sx, 3, sz), down);
+      const hit = _ray.intersectObject(bench, true).find(i => i.object.isMesh);
+      if (hit) seatY = hit.point.y;
+    }
+    leo.position.y += seatY + 0.1 - hp.y;
+  }
+  leo.userData.seated = true;
+}
+
 // Sami's body language — clips baked into models/sami.glb (Meshy Animate)
 const SAMI_CLIPS = {
   idle: 'Chair_Sit_Idle',              // listening, default loop
@@ -828,8 +880,6 @@ function samiMood(m) {
   if (m < 0) samiReact('nervous');
   else if (m > 0) samiReact('relieved');
 }
-characterSlot(leo, 'leo', 1.8);
-
 // Therapist — Meshy-generated scan, finished in Blender. Any detail level: models/therapist.glb
 const therapist = new THREE.Group();
 therapist.position.set(-1.3, 0, -2.25);
@@ -842,8 +892,9 @@ let therapistEyes = null, therapistHands = null; // his scan has the lids modell
 const viewer = { getWorldPosition: v => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(v) };
 slot(therapist, 'therapist', { height: 1.78, lockRoot: true, onLoad: (m, gltf) => {
   therapist.position.z = -2.6; therapistHands = relaxedHands(m, { curl: 0 });
+  therapistEyes = livingEyes(m, { camera: viewer, radius: [0.0118, 0.0052], drop: 0.0006, maxLook: 0.42 });
   therapist.userData.living = makeLiving(m, { viewer, clips: gltf.animations, talking: () => speakingChar === 'therapist', level: () => voiceLevel(clock.elapsedTime), mood: () => 0.4 });
-} }); // eyes: a new open-eyed model is coming
+} });
 
 /* =========================================================
    The Wardrobe — a corner of the office with a clothing rail and a standing
@@ -1648,7 +1699,7 @@ function begin() {
       { label: 'Not yet', action: () => say('therapist', 'That is okay. There is no deadline on growth. It is still there for you.', [{ label: 'Continue', action: checkIn }]) }
     ]);
   } else {
-    say('therapist', 'Welcome. This is your space. We will go at your pace. Point and pinch, or simply touch a button with your finger.', [
+    say('therapist', 'Welcome. This is your space, and we will go at your pace. Click an answer, or type or speak below whenever you like.', [
       { label: 'Okay', action: checkIn }
     ]);
   }
@@ -2218,7 +2269,7 @@ function journal() {
 }
 function finale() {
   say('therapist', 'I will ask about it next time. You did real work today. Would you like to come back tomorrow?', [
-    { label: 'Yes — see you tomorrow', action: () => say('system', 'Session saved on this device only. Take off the headset whenever you are ready — or start again.', [{ label: 'Start a new session', action: begin }]) },
+    { label: 'Yes — see you tomorrow', action: () => say('system', 'Session saved on this device only. Come back whenever you are ready, or start again.', [{ label: 'Start a new session', action: begin }]) },
     { label: 'Practice again now', action: () => { battery = 1; samiScene(); } }
   ]);
 }
@@ -2578,7 +2629,7 @@ renderer.setAnimationLoop(() => {
     }
   });
 
-  critters.update(dt); updateZoom(dt); updateYou(dt, t); updateTherapyDog(t); if (office.visible) { therapistHands?.update(); therapist.userData.living?.update(dt, t); } updateCalm(dt, t);
+  critters.update(dt); updateZoom(dt); updateYou(dt, t); updateTherapyDog(t); if (office.visible) { therapistHands?.update(); therapistEyes?.update(dt); therapist.userData.living?.update(dt, t); } updateCalm(dt, t);
   layoutHUD(dt);
   updateHover();
   updateDialogue(); updateBattery(dt); updateButtons(dt);

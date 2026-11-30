@@ -8,16 +8,16 @@ const MAX_CHARS = 600; // one dialogue line; stops the endpoint being used as a 
 
 // ElevenLabs premade voices (any voice ID from your ElevenLabs library can replace these via env vars)
 const ELEVEN_DEFAULTS = {
-  therapist: 'nPczCjzI2devNBz1zQrb', // Brian: deep, calm, warm
-  guide: 'XrExE9yKIg1WjnnlVkGX',     // Matilda: friendly, clear
-  system: 'XrExE9yKIg1WjnnlVkGX',
+  therapist: 'JBFqnCBsd6RMkjVDRZzb', // George: warm, mature, reassuring
+  guide: 'pFZP5JQG7iQjIQuC4Bku',     // Lily: calm, velvety
+  system: 'pFZP5JQG7iQjIQuC4Bku',
   sami: 'TX3LPaxmHKxFdv7VOQHJ',      // Liam: young, articulate
   leo: 'cjVigY5qzO86Huf0OWal'        // Eric: smooth, a bit brisk
 };
 // how steady vs. expressive each character sounds
 const ELEVEN_STYLE = {
-  therapist: { stability: 0.6, similarity_boost: 0.8, style: 0.15, speed: 0.95 },
-  guide: { stability: 0.55, similarity_boost: 0.8, style: 0.2, speed: 1.0 },
+  therapist: { stability: 0.6, similarity_boost: 0.8, style: 0.2, speed: 0.95 },
+  guide: { stability: 0.7, similarity_boost: 0.8, style: 0.1, speed: 0.9 },
   system: { stability: 0.6, similarity_boost: 0.8, style: 0.1, speed: 1.0 },
   sami: { stability: 0.3, similarity_boost: 0.75, style: 0.45, speed: 1.08 },
   leo: { stability: 0.45, similarity_boost: 0.8, style: 0.3, speed: 1.05 }
